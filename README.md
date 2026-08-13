@@ -11,7 +11,7 @@ I build scalable web applications using **Next.js, React, and the MERN stack**, 
 - 💻 Full Stack Developer with **2+ years of experience**
 - ⚛️ Specialized in **Next.js, React, Node.js, Express.js, MongoDB**
 - 🧠 Passionate about **building scalable systems and clean UI**
-- 🌱 Currently improving **Data Structures & Algorithms in C++**
+- 🌱 Currently improving **Data Structures & Algorithms in JavaScript**
 - 🚀 Always learning and building new things
 
 ---
