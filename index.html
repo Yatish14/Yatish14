@@ -217,24 +217,27 @@
       background: var(--bg);
       display: flex;
       flex-direction: column;
-      justify-content: flex-end;
+      justify-content: center;
+      align-items: center;
+      text-align: center;
       padding: var(--pad);
     }
 
     .preloader-name {
-      font-family: var(--font-display);
-      font-weight: 800;
-      font-size: clamp(1rem, 2vw, 1.3rem);
-      letter-spacing: -0.01em;
+      font-family: var(--font-mono);
+      font-size: clamp(0.72rem, 1.4vw, 0.85rem);
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
       color: var(--muted);
+      margin-bottom: 1.2rem;
     }
 
     .preloader-count {
       font-family: var(--font-display);
       font-weight: 800;
-      font-size: clamp(5rem, 18vw, 15rem);
+      font-size: clamp(4.5rem, 14vw, 11rem);
       line-height: 0.85;
-      letter-spacing: -0.05em;
+      letter-spacing: -0.02em;
       color: var(--text);
     }
 
@@ -242,10 +245,20 @@
       color: var(--accent);
     }
 
+    /* fixed-width, right-aligned number so the digits don't jiggle and the % stays put */
+    .preloader-count b {
+      display: inline-block;
+      min-width: 2.05em;
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
     .preloader-bar {
+      width: min(420px, 70vw);
       height: 2px;
+      border-radius: 2px;
       background: rgba(255, 255, 255, 0.06);
-      margin-top: 1.5rem;
+      margin-top: 1.8rem;
       overflow: hidden;
     }
 
@@ -2371,6 +2384,33 @@
     <div class="preloader-count"><b id="preloader-num">0</b><span>%</span></div>
     <div class="preloader-bar"><i id="preloader-bar"></i></div>
   </div>
+  <script>
+    // Loader: one smooth, continuous count from 0 to 100 that starts at first paint.
+    // The number eases every frame toward a goal that creeps up on its own while the page loads
+    // (so it never stalls), and glides into 100 once the page calls window.__loader.finish().
+    (function () {
+      var num = document.getElementById('preloader-num'), bar = document.getElementById('preloader-bar');
+      var shown = 0, finishAt = 0, resolveDone, start = performance.now(), last = start;
+      var done = new Promise(function (r) { resolveDone = r; });
+      function draw(v) { num.textContent = Math.round(v); bar.style.transform = 'scaleX(' + v / 100 + ')'; }
+      function frame(now) {
+        // capped while counting, so after a hiccup it keeps gliding instead of leaping to catch up;
+        // real time once finishing, so slow devices (few frames per second) still finish on time
+        var dt = Math.min((now - last) / 1000, finishAt ? 0.25 : 1 / 30);
+        last = now;
+        var creep = 92 * (1 - Math.exp(-(now - start) / 900));
+        var f = finishAt ? Math.min(1, (now - finishAt) / 450) : 0;
+        f = f * f * (3 - 2 * f); // ease the switch to 100 so the speed changes smoothly too
+        var goal = creep + (100 - creep) * f;
+        shown += (goal - shown) * (1 - Math.exp(-dt * 7));
+        if (f === 1 && shown > 99.5) { draw(100); resolveDone(); return; }
+        draw(shown);
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+      window.__loader = { finish: function () { if (!finishAt) finishAt = performance.now(); return done; } };
+    })();
+  </script>
 
   <div class="progress" id="progress"></div>
   <div class="cursor-dot" id="cursor-dot"></div>
@@ -3417,7 +3457,7 @@
       } catch (e) { }
 
       // ─── Preloader, then the hero intro ───
-      var pre = $('#preloader'), num = $('#preloader-num'), bar = $('#preloader-bar');
+      var pre = $('#preloader');
       $$('[data-chars]').forEach(function (line) {
         var text = line.textContent;
         line.textContent = '';
@@ -3440,24 +3480,18 @@
         bus.introAt = performance.now();
       }
 
-      var counter = { v: 0 };
+      // The counter itself runs in the small script right after the preloader markup; here we only
+      // decide when it may finish: the 3D stage is ready (or 3.5s passed) and it has shown for a moment
       var minTime = reduced ? 0.2 : 1.1;
-      var loadTween = gsap.to(counter, {
-        v: 88, duration: minTime, ease: 'power2.out',
-        onUpdate: function () { num.textContent = Math.round(counter.v); bar.style.transform = 'scaleX(' + counter.v / 100 + ')'; }
-      });
       var ready = bus.stageReady || Promise.resolve();
       var timeout = new Promise(function (r) { setTimeout(r, 3500); });
+      var loader = window.__loader || { finish: function () { return Promise.resolve(); } };
       Promise.all([Promise.race([ready, timeout]), new Promise(function (r) { setTimeout(r, minTime * 1000); })])
+        .then(function () { return loader.finish(); })
         .then(function () {
-          loadTween.kill();
           gsap.timeline()
-            .to(counter, {
-              v: 100, duration: 0.35, ease: 'power2.out',
-              onUpdate: function () { num.textContent = Math.round(counter.v); bar.style.transform = 'scaleX(' + counter.v / 100 + ')'; }
-            })
-            .to(pre, { yPercent: -100, duration: reduced ? 0.01 : 1, ease: 'expo.inOut' }, '+=0.1')
-            .add(intro, reduced ? 0 : '-=0.55')
+            .to(pre, { yPercent: -100, duration: reduced ? 0.01 : 1, ease: 'expo.inOut' }, 0.12)
+            .add(intro, reduced ? 0 : 0.57)
             .set(pre, { display: 'none' });
         });
     });
@@ -3484,9 +3518,10 @@
     }
 
     async function start() {
+      // Let the loader counter paint between the heavier start-up steps
+      const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
       const THREE = await import('three');
-      const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-      const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js');
+      await nextFrame();
 
       let renderer;
       try {
@@ -3502,9 +3537,6 @@
       renderer.toneMappingExposure = 1.05;
 
       const scene = new THREE.Scene();
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-      scene.environmentIntensity = 0.55;
 
       const camera = new THREE.PerspectiveCamera(FOV, 1, 0.05, 60);
       camera.position.set(0, 0, CAM_Z);
@@ -3512,7 +3544,7 @@
       const accent = new THREE.Color(cssAccent());
       const accentUsers = []; // materials and lights that follow the accent colour
 
-      scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x0a1628, 0.9));
+      scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x0a1628, 1.35));
       const key = new THREE.DirectionalLight(0xffffff, 2.1);
       key.position.set(-1.2, 1.4, 2.2);
       const rim = new THREE.DirectionalLight(accent.clone(), 4.5);
@@ -3543,22 +3575,42 @@
       scene.add(root);
       let avatar = null;
 
+      // Only download the model loader if there is a model (a cheap HEAD request first)
+      let hasModel = false;
       try {
-        const loader = new GLTFLoader();
+        const res = await fetch(AVATAR_URL, { method: 'HEAD' });
+        hasModel = res.ok && !/text\/html/i.test(res.headers.get('content-type') || '');
+      } catch (e) { /* offline or blocked: use the built-in avatar */ }
+
+      if (hasModel) {
         try {
-          const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
-          loader.setMeshoptDecoder(MeshoptDecoder);
-          const { DRACOLoader } = await import('three/addons/loaders/DRACOLoader.js');
-          const draco = new DRACOLoader();
-          draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
-          loader.setDRACOLoader(draco);
-        } catch (e) { /* compressed models just won't load */ }
-        const gltf = await loader.loadAsync(AVATAR_URL);
-        avatar = setupModel(THREE, gltf, root);
-      } catch (e) {
-        console.info('[avatar] No avatar at ' + AVATAR_URL + ', using the avatar built in code (AVATAR_LOOK). Drop a rigged .glb there to use a 3D model instead.');
+          const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+          const loader = new GLTFLoader();
+          try {
+            const { MeshoptDecoder } = await import('three/addons/libs/meshopt_decoder.module.js');
+            loader.setMeshoptDecoder(MeshoptDecoder);
+            const { DRACOLoader } = await import('three/addons/loaders/DRACOLoader.js');
+            const draco = new DRACOLoader();
+            draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/');
+            loader.setDRACOLoader(draco);
+          } catch (e) { /* compressed models just won't load */ }
+          const gltf = await loader.loadAsync(AVATAR_URL);
+          // Realistic (PBR) models need reflections to look right. This is the slowest start-up step
+          // (seconds on a first visit, while shaders compile), so only models pay for it.
+          const { RoomEnvironment } = await import('three/addons/environments/RoomEnvironment.js');
+          await nextFrame();
+          scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+          scene.environmentIntensity = 0.55;
+          avatar = setupModel(THREE, gltf, root);
+        } catch (e) {
+          console.warn('[avatar] Could not load ' + AVATAR_URL + ', using the avatar built in code.', e);
+        }
+      }
+      if (!avatar) {
+        await nextFrame();
         avatar = buildCodeAvatar(THREE, root, accent, accentUsers);
       }
+      await nextFrame();
 
       window.addEventListener('accentchange', () => {
         accent.set(cssAccent());
@@ -3686,6 +3738,9 @@
         renderer.render(scene, camera);
         requestAnimationFrame(frame);
       }
+      // Compile the shaders before the reveal (in parallel where the browser supports it), so the
+      // first frame doesn't freeze the page while the loader is counting
+      try { await renderer.compileAsync(scene, camera); } catch (e) { /* older browsers compile on first render */ }
       requestAnimationFrame(frame);
       resolveReady();
     }
@@ -3842,7 +3897,7 @@
       // the drawstrings follow the accent colour too (colour and glow)
       accentUsers.push({ color: { copy: (c) => { accentMat.color.copy(c); accentMat.emissive.copy(c); } } });
 
-      const ball = (r, w = 48, h = 32) => new THREE.SphereGeometry(r, w, h);
+      const ball = (r, w = 32, h = 24) => new THREE.SphereGeometry(r, w, h);
       const mesh = (geo, mat, parent, [x, y, z] = [0, 0, 0], [sx, sy, sz] = [1, 1, 1], [rx, ry, rz] = [0, 0, 0]) => {
         const m = new THREE.Mesh(geo, mat);
         m.position.set(x, y, z);
@@ -3859,7 +3914,7 @@
       // (listed bottom to top so the lathe's faces point outwards)
       const profile = [[0.3, -1.6], [0.3, -0.3], [0.292, -0.19], [0.27, -0.12], [0.225, -0.068], [0.165, -0.03], [0.1, -0.004], [0.05, 0.01], [0, 0.012]]
         .map(([x, y]) => new THREE.Vector2(x, y));
-      const torso = mesh(new THREE.LatheGeometry(profile, 96), cloth, body, [0, -0.15, 0], [1, 1, 0.6]);
+      const torso = mesh(new THREE.LatheGeometry(profile, 64), cloth, body, [0, -0.15, 0], [1, 1, 0.6]);
       // Hood, down: a thick soft roll behind the neck (a partial torus centred at the back)
       const hoodArc = Math.PI * 1.15;
       mesh(new THREE.TorusGeometry(0.078, 0.042, 24, 64, hoodArc), cloth, body, [0, -0.13, -0.04], [1.35, 1, 1.1], [Math.PI / 2 - 0.55, 0, Math.PI + (Math.PI - hoodArc) / 2]);
@@ -3878,12 +3933,12 @@
       H.position.y = 0.12;
       pivot.add(H);
 
-      const head = mesh(ball(0.13, 96, 64), skin, H, [0, 0, 0], [0.95, 1.05, 0.98]);
+      const head = mesh(ball(0.13, 64, 48), skin, H, [0, 0, 0], [0.95, 1.05, 0.98]);
       [-1, 1].forEach((s) => mesh(ball(1, 32, 24), skin, H, [s * 0.124, -0.005, -0.005], [0.022, 0.036, 0.026]));
 
       // Hair: a cap tilted back so the hairline sits above the brows at the front and low at the back,
       // with ridges pushed into it so it reads as clumps of hair rather than a helmet
-      const capGeo = new THREE.SphereGeometry(0.138, 96, 64, 0, Math.PI * 2, 0, Math.PI * 0.45);
+      const capGeo = new THREE.SphereGeometry(0.138, 72, 40, 0, Math.PI * 2, 0, Math.PI * 0.45);
       const cp = capGeo.attributes.position, v3 = new THREE.Vector3();
       for (let i = 0; i < cp.count; i++) {
         v3.fromBufferAttribute(cp, i);
@@ -3933,7 +3988,7 @@
       }
 
       // A faint orbit ring and a soft glow behind, in the accent colour
-      const ring = mesh(new THREE.TorusGeometry(0.3, 0.0018, 8, 200), ringMat, g, [0, 0.03, 0], [1, 1, 1], [1.3, 0.25, 0]);
+      const ring = mesh(new THREE.TorusGeometry(0.3, 0.0018, 6, 128), ringMat, g, [0, 0.03, 0], [1, 1, 1], [1.3, 0.25, 0]);
       const sat = mesh(ball(0.008, 16, 12), new THREE.MeshBasicMaterial({ color: accent.clone(), toneMapped: false }), ring);
       accentUsers.push(sat.material);
       const c = document.createElement('canvas');
