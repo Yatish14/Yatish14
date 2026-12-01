@@ -38,6 +38,7 @@
   <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
   <link rel="icon" href="favicon-192.png" type="image/png" sizes="192x192">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preload" as="image" href="assets/avatar-loader.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
@@ -233,7 +234,7 @@
     }
 
     .pl-ghost {
-      fill: rgba(var(--accent-rgb), 0.05);
+      fill: rgba(var(--accent-rgb), 0.08);
     }
 
     .pl-liquid {
@@ -244,9 +245,31 @@
       fill: rgba(var(--accent-rgb), 0.45);
     }
 
-    .pl-hair {
-      fill: var(--bg);
-      opacity: 0.5;
+    .pl-shade {
+      mix-blend-mode: multiply;
+      filter: grayscale(1) brightness(1.36) contrast(1.22);
+      opacity: 0.92;
+    }
+
+    .pl-rim-stroke {
+      fill: var(--accent);
+      opacity: 0;
+      animation: plRimIn 0.85s var(--ease) forwards;
+    }
+
+    @keyframes plRimIn {
+      to {
+        opacity: 0.9;
+      }
+    }
+
+    .pl-reveal {
+      opacity: 0;
+      transition: opacity 0.35s var(--ease);
+    }
+
+    .preloader.pl-done .pl-reveal {
+      opacity: 0.45;
     }
 
     .pl-wave {
@@ -2484,21 +2507,27 @@
 
   <a class="skip-link" href="#main">Skip to content</a>
 
-  <!-- Preloader: the avatar's outline draws in, then fills with liquid as the page loads -->
+  <!-- Preloader: Yatish's 3D avatar silhouette outlines in, then fills with liquid in the theme colour -->
   <div class="preloader" id="preloader" aria-hidden="true">
     <svg class="pl-avatar" viewBox="0 0 200 222">
       <defs>
-        <clipPath id="pl-clip">
-          <path d="M50 94 C44 52 70 29 100 29 C132 29 158 52 150 94 C147 81 139 73 129 71 C117 77 105 70 96 73 C84 66 66 72 56 81 Z" />
-          <ellipse cx="100" cy="96" rx="50" ry="54" />
-          <circle cx="50" cy="101" r="9.5" />
-          <circle cx="150" cy="101" r="9.5" />
-          <rect x="85" y="140" width="30" height="34" />
-          <ellipse cx="100" cy="168" rx="36" ry="9" />
-          <path d="M26 222 C26 186 58 166 100 166 C142 166 174 186 174 222 Z" />
-        </clipPath>
+        <filter id="pl-sil" color-interpolation-filters="sRGB">
+          <feColorMatrix type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1 0" />
+        </filter>
+        <filter id="pl-rim-filter" x="-6%" y="-6%" width="112%" height="112%" color-interpolation-filters="sRGB">
+          <feMorphology operator="dilate" radius="1.4" in="SourceAlpha" result="dil" />
+          <feComposite in="dil" in2="SourceAlpha" operator="out" result="ring" />
+          <feFlood flood-color="#ffffff" result="w" />
+          <feComposite in="w" in2="ring" operator="in" />
+        </filter>
+        <mask id="pl-clip">
+          <image href="assets/avatar-loader.png" width="200" height="222" filter="url(#pl-sil)" />
+        </mask>
+        <mask id="pl-rim-mask">
+          <image href="assets/avatar-loader.png" width="200" height="222" filter="url(#pl-rim-filter)" />
+        </mask>
       </defs>
-      <g clip-path="url(#pl-clip)">
+      <g mask="url(#pl-clip)">
         <rect class="pl-ghost" width="200" height="222" />
         <g id="pl-level" transform="translate(0 216)">
           <path class="pl-liquid-back pl-wave"
@@ -2506,27 +2535,11 @@
           <path class="pl-liquid pl-wave"
             d="M0 9 Q12.5 0 25 9 T50 9 T75 9 T100 9 T125 9 T150 9 T175 9 T200 9 T225 9 T250 9 T275 9 T300 9 V260 H0 Z" />
         </g>
-        <!-- hair: a darker tint over the liquid so it still reads as hair once full -->
-        <path class="pl-hair"
-          d="M50 94 C44 52 70 29 100 29 C132 29 158 52 150 94 C147 81 139 73 129 71 C117 77 105 70 96 73 C84 66 66 72 56 81 Z" />
+        <!-- Real avatar shading blended onto the rising theme-coloured liquid -->
+        <image href="assets/avatar-loader.png" width="200" height="222" class="pl-shade" />
+        <image href="assets/avatar-loader.png" width="200" height="222" class="pl-reveal" />
       </g>
-      <g>
-        <path class="pl-line" pathLength="1" d="M26 222 C26 186 58 166 100 166 C142 166 174 186 174 222" />
-        <path class="pl-line" pathLength="1" d="M86 166 V142 M114 166 V142" />
-        <path class="pl-line" pathLength="1"
-          d="M57 125 C49 113 46 104 46 96 C46 66 70 42 100 42 C130 42 154 66 154 96 C154 104 151 113 143 125 C133 140 118 150 100 150 C82 150 67 140 57 125 Z" />
-        <path class="pl-line" pathLength="1"
-          d="M50 94 C44 52 70 29 100 29 C132 29 158 52 150 94 C147 81 139 73 129 71 C117 77 105 70 96 73 C84 66 66 72 56 81 Z" />
-        <path class="pl-line" pathLength="1" d="M45 94 A9.5 9.5 0 0 0 48 110 M155 94 A9.5 9.5 0 0 1 152 110" />
-      </g>
-      <g class="pl-face">
-        <ellipse class="pl-eye" cx="81" cy="101" rx="7" ry="8.5" stroke="none" />
-        <ellipse class="pl-eye" cx="119" cy="101" rx="7" ry="8.5" stroke="none" />
-        <path d="M72 86 L88 84 M112 84 L128 86" stroke-width="3.5" fill="none" />
-        <ellipse cx="100" cy="112" rx="4.5" ry="3.2" stroke="none" opacity="0.35" />
-        <path class="pl-smile" d="M87 123 Q100 132 113 123" stroke-width="3.5" fill="none" />
-        <path d="M92 178 L91 202 M108 178 L109 202" stroke-width="3" fill="none" />
-      </g>
+      <rect width="200" height="222" mask="url(#pl-rim-mask)" class="pl-rim-stroke" />
     </svg>
     <div class="pl-status"><b>&gt;</b><span id="pl-status">booting up</span><i class="pl-caret"></i></div>
     <div class="preloader-name">Yatish Pandiri — Portfolio</div>
@@ -3509,15 +3522,31 @@
       // ─── Roles rotator ───
       var roles = $('#roles');
       if (roles && !reduced) {
-        var items = roles.children.length, idx = 0;
+        var items = roles.children.length, idx = 0, roleTimer = null;
         roles.appendChild(roles.children[0].cloneNode(true));
-        setInterval(function () {
-          idx++;
-          gsap.to(roles, {
-            yPercent: -100 * idx / (items + 1), duration: 0.9, ease: 'expo.inOut',
-            onComplete: function () { if (idx === items) { idx = 0; gsap.set(roles, { yPercent: 0 }); } }
+        function nextRole() {
+          if (roleTimer) roleTimer.kill();
+          roleTimer = gsap.delayedCall(2.6, function () {
+            if (document.hidden) { nextRole(); return; }
+            idx++;
+            gsap.to(roles, {
+              yPercent: -100 * idx / (items + 1), duration: 0.9, ease: 'expo.inOut',
+              onComplete: function () {
+                if (idx >= items) { idx = 0; gsap.set(roles, { yPercent: 0 }); }
+                nextRole();
+              }
+            });
           });
-        }, 2600);
+        }
+        nextRole();
+        document.addEventListener('visibilitychange', function () {
+          if (!document.hidden) {
+            if (idx >= items) idx = 0;
+            gsap.killTweensOf(roles);
+            gsap.set(roles, { yPercent: -100 * idx / (items + 1) });
+            nextRole();
+          }
+        });
       }
 
       // ─── Pointer: custom cursor, magnetic buttons, spotlight, tilt ───
@@ -3881,9 +3910,9 @@
         blinkT += dt;
         let blink = 0;
         if (!reduced && blinkT > nextBlink) {
-          const b = (blinkT - nextBlink) / 0.16;
+          const b = (blinkT - nextBlink) / 0.22;
           blink = b < 1 ? Math.sin(b * Math.PI) : 0;
-          if (b >= 1) { blinkT = 0; nextBlink = 2 + Math.random() * 3.5; }
+          if (b >= 1) { blinkT = 0; nextBlink = 2 + Math.random() * 2.8; }
         }
         const contactP = progress(sections.contact, 0.6, 0.2);
         const smileGoal = Math.max(bus.smile || 0, contactP * 0.7);
@@ -4069,13 +4098,12 @@
         return zHead * (1 - blend) + zBody * blend;
       };
 
-      // Extract real portrait irises, inpainted real scleras, and cut tight soft eye openings
+      // Load untouched portrait texture + clean sclera-inpainted map for seamless shader eye-gaze & blink
       const eyeDefs = [
-        { cx: 449, cy: 333, rx: 19.5, ry: 10.2, irisR: 12.8, u: 449 / 1024, v: 333 / 1024 },
-        { cx: 577, cy: 332, rx: 19.5, ry: 10.2, irisR: 12.8, u: 577 / 1024, v: 332 / 1024 },
+        { cx: 449, cy: 334.5 },
+        { cx: 577, cy: 332.5 },
       ];
-      let bustTex = null;
-      const eyeTextures = [];
+      let bustTex = null, scleraTex = null;
       try {
         const img = await new Promise((resolve, reject) => {
           const im = new Image();
@@ -4088,95 +4116,48 @@
         bc.width = S; bc.height = H_IMG;
         const bctx = bc.getContext('2d');
         bctx.drawImage(img, 0, 0);
-        const origImg = bctx.getImageData(0, 0, S, H_IMG);
-        const orig = origImg.data;
-        const bImg = bctx.getImageData(0, 0, S, H_IMG);
-        const bd = bImg.data;
 
-        eyeDefs.forEach(({ cx, cy, rx, ry, irisR }) => {
-          // 1. Crop real iris/pupil from portrait with soft radial edge feather
-          const ic = document.createElement('canvas');
-          ic.width = ic.height = 64;
-          const ictx = ic.getContext('2d');
-          const irPad = irisR + 1.5;
-          ictx.drawImage(img, cx - irPad, cy - irPad, irPad * 2, irPad * 2, 0, 0, 64, 64);
-          const idata = ictx.getImageData(0, 0, 64, 64);
-          const idp = idata.data;
-          for (let py = 0; py < 64; py++) {
-            for (let px = 0; px < 64; px++) {
-              const dist = Math.hypot(px - 31.5, py - 31.5) / 31.5;
-              if (dist > 0.80) {
-                const aKeep = 1 - smoothstep(0.80, 0.98, dist);
-                idp[(py * 64 + px) * 4 + 3] = Math.round(idp[(py * 64 + px) * 4 + 3] * aKeep);
-              }
-            }
-          }
-          ictx.putImageData(idata, 0, 0);
-          const irisTex = new THREE.CanvasTexture(ic);
-          irisTex.colorSpace = THREE.SRGBColorSpace;
+        bustTex = new THREE.CanvasTexture(bc);
+        bustTex.colorSpace = THREE.SRGBColorSpace;
+        bustTex.anisotropy = 4;
 
-          // 2. Build real shaded sclera texture by inpainting only the iris disc from real surrounding sclera
-          const scW = 48, scH = 28;
-          const scCan = document.createElement('canvas');
-          scCan.width = scW; scCan.height = scH;
-          const scCtx = scCan.getContext('2d');
-          const scImg = scCtx.createImageData(scW, scH);
-          const sd = scImg.data;
-          const ox0 = Math.round(cx - scW / 2), oy0 = Math.round(cy - scH / 2);
-          for (let sy = 0; sy < scH; sy++) {
-            const py = oy0 + sy;
-            // Sample real left & right sclera colors on this scanline (outside the iris circle)
-            const leftX = Math.max(0, Math.round(cx - 15.5));
-            const rightX = Math.min(S - 1, Math.round(cx + 15.5));
+        // Build clean sclera map (only iris discs inpainted from real surrounding sclera)
+        const scCan = document.createElement('canvas');
+        scCan.width = S; scCan.height = H_IMG;
+        const scCtx = scCan.getContext('2d');
+        scCtx.drawImage(img, 0, 0);
+        const orig = bctx.getImageData(0, 0, S, H_IMG).data;
+        const scImg = scCtx.getImageData(0, 0, S, H_IMG);
+        const sd = scImg.data;
+        const origIrisR = 13.5;
+
+        eyeDefs.forEach(({ cx, cy }) => {
+          const x0 = Math.max(0, Math.floor(cx - 22)), x1 = Math.min(S - 1, Math.ceil(cx + 22));
+          const y0 = Math.max(0, Math.floor(cy - 14)), y1 = Math.min(H_IMG - 1, Math.ceil(cy + 14));
+          for (let py = y0; py <= y1; py++) {
+            const leftX = Math.max(0, Math.round(cx - 16.5));
+            const rightX = Math.min(S - 1, Math.round(cx + 16.5));
             const li = (py * S + leftX) * 4, ri = (py * S + rightX) * 4;
-            for (let sx = 0; sx < scW; sx++) {
-              const px = ox0 + sx;
+            for (let px = x0; px <= x1; px++) {
               const dIris = Math.hypot(px - cx, py - cy);
-              const oi = (py * S + px) * 4;
-              const di = (sy * scW + sx) * 4;
-              if (dIris >= irisR + 1.5) {
-                sd[di] = orig[oi]; sd[di + 1] = orig[oi + 1]; sd[di + 2] = orig[oi + 2]; sd[di + 3] = 255;
-              } else {
+              if (dIris < origIrisR + 2.0) {
+                const oi = (py * S + px) * 4;
                 const t = Math.max(0, Math.min(1, (px - leftX) / (rightX - leftX || 1)));
-                const blend = 1 - smoothstep(irisR - 1.5, irisR + 1.5, dIris);
+                const blend = 1 - smoothstep(origIrisR - 1.5, origIrisR + 2.0, dIris);
                 const inR = orig[li] * (1 - t) + orig[ri] * t;
                 const inG = orig[li + 1] * (1 - t) + orig[ri + 1] * t;
                 const inB = orig[li + 2] * (1 - t) + orig[ri + 2] * t;
-                sd[di] = Math.round(orig[oi] * (1 - blend) + inR * blend);
-                sd[di + 1] = Math.round(orig[oi + 1] * (1 - blend) + inG * blend);
-                sd[di + 2] = Math.round(orig[oi + 2] * (1 - blend) + inB * blend);
-                sd[di + 3] = 255;
-              }
-            }
-          }
-          scCtx.putImageData(scImg, 0, 0);
-          const scleraTex = new THREE.CanvasTexture(scCan);
-          scleraTex.colorSpace = THREE.SRGBColorSpace;
-          eyeTextures.push({ irisTex, scleraTex, irisR });
-
-          // 3. Punch tight soft-feathered eye opening in bustTex (preserving eyelashes & lids 100%)
-          const x0 = Math.max(0, Math.floor(cx - rx - 2));
-          const x1 = Math.min(S - 1, Math.ceil(cx + rx + 2));
-          const y0 = Math.max(0, Math.floor(cy - ry - 2));
-          const y1 = Math.min(H_IMG - 1, Math.ceil(cy + ry + 2));
-          for (let y = y0; y <= y1; y++) {
-            for (let x = x0; x <= x1; x++) {
-              const dx = (x - cx) / rx;
-              const dy = (y - cy) / ry;
-              const d = Math.sqrt(dx * dx + dy * dy);
-              if (d < 1.0) {
-                const keep = smoothstep(0.62, 1.0, d);
-                const idxA = (y * S + x) * 4 + 3;
-                bd[idxA] = Math.round(bd[idxA] * keep);
+                sd[oi] = Math.round(orig[oi] * (1 - blend) + inR * blend);
+                sd[oi + 1] = Math.round(orig[oi + 1] * (1 - blend) + inG * blend);
+                sd[oi + 2] = Math.round(orig[oi + 2] * (1 - blend) + inB * blend);
               }
             }
           }
         });
-
-        bctx.putImageData(bImg, 0, 0);
-        bustTex = new THREE.CanvasTexture(bc);
-        bustTex.colorSpace = THREE.SRGBColorSpace;
-        bustTex.anisotropy = 4;
+        scCtx.putImageData(scImg, 0, 0);
+        scleraTex = new THREE.CanvasTexture(scCan);
+        scleraTex.colorSpace = THREE.SRGBColorSpace;
+        scleraTex.anisotropy = 4;
       } catch (e) {
         console.warn('[avatar] Could not load assets/avatar-bust.png:', e);
       }
@@ -4214,6 +4195,12 @@
       geo.setIndex(idx);
       geo.computeVertexNormals();
 
+      const eyeUniforms = {
+        uScleraMap: { value: scleraTex || bustTex },
+        uEyeOffset: { value: new THREE.Vector2(0, 0) },
+        uBlink: { value: 0 },
+      };
+
       const bustMat = new THREE.MeshStandardMaterial({
         map: bustTex,
         emissiveMap: bustTex,
@@ -4226,8 +4213,65 @@
         side: THREE.DoubleSide,
       });
 
+      if (bustTex) {
+        const eyeGlsl = `
+          uniform sampler2D uScleraMap;
+          uniform vec2 uEyeOffset;
+          uniform float uBlink;
+
+          vec4 evalSingleEye(vec2 uv, vec2 c, vec2 rad, vec4 baseCol) {
+            vec2 p = (uv - c) / rad;
+            float d = length(p);
+            if (d >= 1.0) return baseCol;
+
+            float eyeMask = 1.0 - smoothstep(0.76, 1.0, d);
+
+            vec2 shiftedUv = uv - uEyeOffset;
+            float rIrisPx = length((shiftedUv - c) * 1024.0);
+            float irisW = 1.0 - smoothstep(9.8, 12.4, rIrisPx);
+            vec3 scleraCol = texture2D(uScleraMap, uv).rgb;
+            vec3 irisCol = texture2D(map, shiftedUv).rgb;
+            vec3 eyeCol = mix(scleraCol, irisCol, irisW);
+
+            // Subtle natural upper-eyelid ambient shadow over the eyeball
+            eyeCol *= 1.0 - 0.22 * smoothstep(0.10, 0.92, p.y);
+
+            if (uBlink > 0.01) {
+              float yMax = sqrt(max(0.0, 1.0 - p.x * p.x));
+              float lidY = mix(yMax + 0.08, -yMax - 0.06, pow(uBlink, 0.78));
+              float aboveLid = smoothstep(lidY - 0.06, lidY + 0.08, p.y);
+              if (aboveLid > 0.001) {
+                float lidDepth = max(0.0, p.y - lidY);
+                float sampleY = c.y + rad.y * (1.25 + 0.13 * lidDepth);
+                vec3 lidSkin = texture2D(map, vec2(uv.x, sampleY)).rgb;
+                float lashW = 1.0 - smoothstep(0.02, 0.30, lidDepth);
+                vec3 lidCol = mix(lidSkin, vec3(0.09, 0.055, 0.045), lashW * 0.86);
+                eyeCol = mix(eyeCol, lidCol, aboveLid);
+              }
+            }
+            return vec4(mix(baseCol.rgb, eyeCol, eyeMask), baseCol.a);
+          }
+
+          vec4 sampleAvatarEye(vec2 uv) {
+            vec4 col = texture2D(map, uv);
+            vec2 rad = vec2(21.0 / 1024.0, 10.6 / 1024.0);
+            col = evalSingleEye(uv, vec2(449.0 / 1024.0, 1.0 - 334.5 / 1024.0), rad, col);
+            col = evalSingleEye(uv, vec2(577.0 / 1024.0, 1.0 - 332.5 / 1024.0), rad, col);
+            return col;
+          }
+        `;
+        bustMat.onBeforeCompile = (shader) => {
+          shader.uniforms.uScleraMap = eyeUniforms.uScleraMap;
+          shader.uniforms.uEyeOffset = eyeUniforms.uEyeOffset;
+          shader.uniforms.uBlink = eyeUniforms.uBlink;
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <map_pars_fragment>', `#include <map_pars_fragment>\n${eyeGlsl}`)
+            .replace('vec4 sampledDiffuseColor = texture2D( map, vMapUv );', 'vec4 sampledDiffuseColor = sampleAvatarEye( vMapUv );')
+            .replace('vec4 emissiveColor = texture2D( emissiveMap, vEmissiveMapUv );', 'vec4 emissiveColor = sampleAvatarEye( vEmissiveMapUv );');
+        };
+      }
+
       const bustMesh = new THREE.Mesh(geo, bustMat);
-      bustMesh.renderOrder = 3;
       g.add(bustMesh);
 
       const ball = (r, w = 24, h = 18) => new THREE.SphereGeometry(r, w, h);
@@ -4237,95 +4281,6 @@
         parent.add(m);
         return m;
       };
-
-      // Real portrait-sampled eyes + soft upper-lid cast shadow + blinking eyelids
-      const lidShadowCan = document.createElement('canvas');
-      lidShadowCan.width = 64; lidShadowCan.height = 64;
-      const lsCtx = lidShadowCan.getContext('2d');
-      const lsGrad = lsCtx.createLinearGradient(0, 6, 0, 42);
-      lsGrad.addColorStop(0, 'rgba(18, 10, 6, 0.56)');
-      lsGrad.addColorStop(0.55, 'rgba(18, 10, 6, 0.16)');
-      lsGrad.addColorStop(1, 'rgba(18, 10, 6, 0.0)');
-      lsCtx.fillStyle = lsGrad;
-      lsCtx.fillRect(0, 0, 64, 64);
-      const lidShadowMat = new THREE.MeshBasicMaterial({
-        map: new THREE.CanvasTexture(lidShadowCan), transparent: true, depthWrite: false,
-      });
-
-      const lidCanvas = document.createElement('canvas');
-      lidCanvas.width = 64; lidCanvas.height = 64;
-      const lctx = lidCanvas.getContext('2d');
-      const lgrad = lctx.createLinearGradient(0, 8, 0, 58);
-      lgrad.addColorStop(0, 'rgba(116, 74, 54, 0.0)');
-      lgrad.addColorStop(0.26, 'rgba(148, 98, 72, 0.96)');
-      lgrad.addColorStop(0.84, 'rgba(162, 112, 84, 0.98)');
-      lgrad.addColorStop(0.95, 'rgba(26, 17, 14, 0.98)');
-      lgrad.addColorStop(1, 'rgba(26, 17, 14, 0.0)');
-      lctx.fillStyle = lgrad;
-      lctx.beginPath();
-      lctx.ellipse(32, 33, 28, 23, 0, 0, Math.PI * 2);
-      lctx.fill();
-      const lidTex = new THREE.CanvasTexture(lidCanvas);
-      lidTex.colorSpace = THREE.SRGBColorSpace;
-      const lidMat = new THREE.MeshBasicMaterial({ map: lidTex, transparent: true, opacity: 0.98, depthWrite: false });
-
-      const eyeGroup = new THREE.Group();
-      g.add(eyeGroup);
-      const eyelids = [], eyeBalls = [];
-      eyeDefs.forEach(({ u, v }, idx) => {
-        const texPair = eyeTextures[idx];
-        if (!texPair) return;
-        const [ex, ey] = uvToXY(u, v);
-        const ez = bustDepth(u, v);
-
-        const eyeSocket = new THREE.Group();
-        eyeSocket.position.set(ex, ey, ez - 0.018);
-        eyeGroup.add(eyeSocket);
-
-        // Real inpainted sclera (matches exact portrait lighting & eye corners)
-        const scWWorld = (48 / 1024) * BUST_W, scHWorld = (28 / 1024) * BUST_H;
-        const scMesh = mesh(
-          new THREE.PlaneGeometry(scWWorld, scHWorld),
-          new THREE.MeshStandardMaterial({
-            map: texPair.scleraTex, emissiveMap: texPair.scleraTex,
-            emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.48, roughness: 0.65, metalness: 0.04,
-          }),
-          eyeSocket, [0, 0, 0.0095]
-        );
-        scMesh.renderOrder = 0;
-
-        // Real cropped portrait iris + pupil
-        const irSize = ((texPair.irisR + 1.5) * 2 / 1024) * BUST_W;
-        const irisLook = new THREE.Group();
-        irisLook.position.set(0, 0, 0.0115);
-        eyeSocket.add(irisLook);
-        const irMesh = mesh(
-          new THREE.PlaneGeometry(irSize, irSize),
-          new THREE.MeshStandardMaterial({
-            map: texPair.irisTex, emissiveMap: texPair.irisTex,
-            emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.48, roughness: 0.45,
-            transparent: true, depthWrite: false,
-          }),
-          irisLook
-        );
-        irMesh.renderOrder = 1;
-        eyeBalls.push({ irisLook, baseX: ex, baseY: ey, baseZ: ez - 0.018 });
-
-        // Soft upper-eyelid ambient shadow over the moving iris & sclera (behind bustMesh eyelashes)
-        const shMesh = mesh(
-          new THREE.PlaneGeometry(scWWorld, scHWorld),
-          lidShadowMat, eyeSocket, [0, 0.001, 0.013]
-        );
-        shMesh.renderOrder = 2;
-
-        const lid = new THREE.Mesh(new THREE.PlaneGeometry(0.036, 0.022), lidMat);
-        lid.position.set(ex, ey + 0.009, ez + 0.005);
-        lid.renderOrder = 4;
-        lid.scale.y = 0.001;
-        lid.visible = false;
-        eyeGroup.add(lid);
-        eyelids.push({ mesh: lid, topY: ey + 0.009, baseX: ex, baseZ: ez + 0.005 });
-      });
 
       // Accent orbit ring & soft halo glow
       const ringMat = new THREE.MeshBasicMaterial({ color: accent.clone(), transparent: true, opacity: 0.35, toneMapped: false });
@@ -4357,6 +4312,7 @@
       const tmpV = new THREE.Vector3();
       const rotQ = new THREE.Quaternion();
       const rotE = new THREE.Euler(0, 0, 0, 'YXZ');
+      let eyeYaw = 0, eyePitch = 0;
 
       return {
         headWorld(v) { return headAnchor.getWorldPosition(v); },
@@ -4376,27 +4332,14 @@
           }
           posAttr.needsUpdate = true;
 
-          // Keep eyeballs & blinking eyelids locked to the rotated head pose, while irises actively lead & track cursor
-          rotE.set(hpitch, hyaw, hroll);
-          rotQ.setFromEuler(rotE);
-          eyeGroup.quaternion.copy(rotQ);
-          eyeGroup.position.set(0, PIVOT_Y, 0);
-
-          const gx = Math.max(-0.0048, Math.min(0.0048, yaw * 0.0075));
-          const gy = Math.max(-0.0024, Math.min(0.0024, -pitch * 0.0060));
-          eyeBalls.forEach(({ irisLook, baseX, baseY, baseZ }) => {
-            irisLook.parent.position.set(baseX, baseY - PIVOT_Y, baseZ);
-            irisLook.position.set(gx, gy, 0.0115);
-          });
-          eyelids.forEach(({ mesh: lid, topY, baseX, baseZ }) => {
-            if (blink > 0.05) {
-              lid.visible = true;
-              lid.scale.y = blink;
-              lid.position.set(baseX, topY - PIVOT_Y - blink * 0.0085, baseZ);
-            } else {
-              lid.visible = false;
-            }
-          });
+          // Seamless texture-space iris tracking & upper-eyelid blink inside the original portrait
+          const oxGoal = Math.max(-0.0072, Math.min(0.0072, yaw * 0.011));
+          const oyGoal = Math.max(-0.0034, Math.min(0.0034, -pitch * 0.009));
+          const ek = 1 - Math.exp(-dt * 20);
+          eyeYaw += (oxGoal - eyeYaw) * ek;
+          eyePitch += (oyGoal - eyePitch) * ek;
+          eyeUniforms.uEyeOffset.value.set(eyeYaw, eyePitch);
+          eyeUniforms.uBlink.value = blink;
 
           bustMesh.scale.y = 1 + Math.sin(t * 1.3) * 0.009;
           glow.material.opacity = 0.22 + smile * 0.14;
