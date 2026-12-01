@@ -4069,9 +4069,112 @@
         return zHead * (1 - blend) + zBody * blend;
       };
 
+      // Extract real portrait irises, inpainted real scleras, and cut tight soft eye openings
+      const eyeDefs = [
+        { cx: 449, cy: 333, rx: 19.5, ry: 10.2, irisR: 12.8, u: 449 / 1024, v: 333 / 1024 },
+        { cx: 577, cy: 332, rx: 19.5, ry: 10.2, irisR: 12.8, u: 577 / 1024, v: 332 / 1024 },
+      ];
       let bustTex = null;
+      const eyeTextures = [];
       try {
-        bustTex = await new THREE.TextureLoader().loadAsync('assets/avatar-bust.png');
+        const img = await new Promise((resolve, reject) => {
+          const im = new Image();
+          im.onload = () => resolve(im);
+          im.onerror = reject;
+          im.src = 'assets/avatar-bust.png';
+        });
+        const S = img.width || 1024, H_IMG = img.height || 1024;
+        const bc = document.createElement('canvas');
+        bc.width = S; bc.height = H_IMG;
+        const bctx = bc.getContext('2d');
+        bctx.drawImage(img, 0, 0);
+        const origImg = bctx.getImageData(0, 0, S, H_IMG);
+        const orig = origImg.data;
+        const bImg = bctx.getImageData(0, 0, S, H_IMG);
+        const bd = bImg.data;
+
+        eyeDefs.forEach(({ cx, cy, rx, ry, irisR }) => {
+          // 1. Crop real iris/pupil from portrait with soft radial edge feather
+          const ic = document.createElement('canvas');
+          ic.width = ic.height = 64;
+          const ictx = ic.getContext('2d');
+          const irPad = irisR + 1.5;
+          ictx.drawImage(img, cx - irPad, cy - irPad, irPad * 2, irPad * 2, 0, 0, 64, 64);
+          const idata = ictx.getImageData(0, 0, 64, 64);
+          const idp = idata.data;
+          for (let py = 0; py < 64; py++) {
+            for (let px = 0; px < 64; px++) {
+              const dist = Math.hypot(px - 31.5, py - 31.5) / 31.5;
+              if (dist > 0.80) {
+                const aKeep = 1 - smoothstep(0.80, 0.98, dist);
+                idp[(py * 64 + px) * 4 + 3] = Math.round(idp[(py * 64 + px) * 4 + 3] * aKeep);
+              }
+            }
+          }
+          ictx.putImageData(idata, 0, 0);
+          const irisTex = new THREE.CanvasTexture(ic);
+          irisTex.colorSpace = THREE.SRGBColorSpace;
+
+          // 2. Build real shaded sclera texture by inpainting only the iris disc from real surrounding sclera
+          const scW = 48, scH = 28;
+          const scCan = document.createElement('canvas');
+          scCan.width = scW; scCan.height = scH;
+          const scCtx = scCan.getContext('2d');
+          const scImg = scCtx.createImageData(scW, scH);
+          const sd = scImg.data;
+          const ox0 = Math.round(cx - scW / 2), oy0 = Math.round(cy - scH / 2);
+          for (let sy = 0; sy < scH; sy++) {
+            const py = oy0 + sy;
+            // Sample real left & right sclera colors on this scanline (outside the iris circle)
+            const leftX = Math.max(0, Math.round(cx - 15.5));
+            const rightX = Math.min(S - 1, Math.round(cx + 15.5));
+            const li = (py * S + leftX) * 4, ri = (py * S + rightX) * 4;
+            for (let sx = 0; sx < scW; sx++) {
+              const px = ox0 + sx;
+              const dIris = Math.hypot(px - cx, py - cy);
+              const oi = (py * S + px) * 4;
+              const di = (sy * scW + sx) * 4;
+              if (dIris >= irisR + 1.5) {
+                sd[di] = orig[oi]; sd[di + 1] = orig[oi + 1]; sd[di + 2] = orig[oi + 2]; sd[di + 3] = 255;
+              } else {
+                const t = Math.max(0, Math.min(1, (px - leftX) / (rightX - leftX || 1)));
+                const blend = 1 - smoothstep(irisR - 1.5, irisR + 1.5, dIris);
+                const inR = orig[li] * (1 - t) + orig[ri] * t;
+                const inG = orig[li + 1] * (1 - t) + orig[ri + 1] * t;
+                const inB = orig[li + 2] * (1 - t) + orig[ri + 2] * t;
+                sd[di] = Math.round(orig[oi] * (1 - blend) + inR * blend);
+                sd[di + 1] = Math.round(orig[oi + 1] * (1 - blend) + inG * blend);
+                sd[di + 2] = Math.round(orig[oi + 2] * (1 - blend) + inB * blend);
+                sd[di + 3] = 255;
+              }
+            }
+          }
+          scCtx.putImageData(scImg, 0, 0);
+          const scleraTex = new THREE.CanvasTexture(scCan);
+          scleraTex.colorSpace = THREE.SRGBColorSpace;
+          eyeTextures.push({ irisTex, scleraTex, irisR });
+
+          // 3. Punch tight soft-feathered eye opening in bustTex (preserving eyelashes & lids 100%)
+          const x0 = Math.max(0, Math.floor(cx - rx - 2));
+          const x1 = Math.min(S - 1, Math.ceil(cx + rx + 2));
+          const y0 = Math.max(0, Math.floor(cy - ry - 2));
+          const y1 = Math.min(H_IMG - 1, Math.ceil(cy + ry + 2));
+          for (let y = y0; y <= y1; y++) {
+            for (let x = x0; x <= x1; x++) {
+              const dx = (x - cx) / rx;
+              const dy = (y - cy) / ry;
+              const d = Math.sqrt(dx * dx + dy * dy);
+              if (d < 1.0) {
+                const keep = smoothstep(0.62, 1.0, d);
+                const idxA = (y * S + x) * 4 + 3;
+                bd[idxA] = Math.round(bd[idxA] * keep);
+              }
+            }
+          }
+        });
+
+        bctx.putImageData(bImg, 0, 0);
+        bustTex = new THREE.CanvasTexture(bc);
         bustTex.colorSpace = THREE.SRGBColorSpace;
         bustTex.anisotropy = 4;
       } catch (e) {
@@ -4124,6 +4227,7 @@
       });
 
       const bustMesh = new THREE.Mesh(geo, bustMat);
+      bustMesh.renderOrder = 3;
       g.add(bustMesh);
 
       const ball = (r, w = 24, h = 18) => new THREE.SphereGeometry(r, w, h);
@@ -4134,7 +4238,20 @@
         return m;
       };
 
-      // Blinking eyelids & eye-tracking glints anchored cleanly to the eye coordinates
+      // Real portrait-sampled eyes + soft upper-lid cast shadow + blinking eyelids
+      const lidShadowCan = document.createElement('canvas');
+      lidShadowCan.width = 64; lidShadowCan.height = 64;
+      const lsCtx = lidShadowCan.getContext('2d');
+      const lsGrad = lsCtx.createLinearGradient(0, 6, 0, 42);
+      lsGrad.addColorStop(0, 'rgba(18, 10, 6, 0.56)');
+      lsGrad.addColorStop(0.55, 'rgba(18, 10, 6, 0.16)');
+      lsGrad.addColorStop(1, 'rgba(18, 10, 6, 0.0)');
+      lsCtx.fillStyle = lsGrad;
+      lsCtx.fillRect(0, 0, 64, 64);
+      const lidShadowMat = new THREE.MeshBasicMaterial({
+        map: new THREE.CanvasTexture(lidShadowCan), transparent: true, depthWrite: false,
+      });
+
       const lidCanvas = document.createElement('canvas');
       lidCanvas.width = 64; lidCanvas.height = 64;
       const lctx = lidCanvas.getContext('2d');
@@ -4152,35 +4269,62 @@
       lidTex.colorSpace = THREE.SRGBColorSpace;
       const lidMat = new THREE.MeshBasicMaterial({ map: lidTex, transparent: true, opacity: 0.98, depthWrite: false });
 
-      const glintCanvas = document.createElement('canvas');
-      glintCanvas.width = glintCanvas.height = 32;
-      const gctx = glintCanvas.getContext('2d');
-      const ggrad = gctx.createRadialGradient(16, 16, 0, 16, 16, 15);
-      ggrad.addColorStop(0, 'rgba(255,255,255,0.85)');
-      ggrad.addColorStop(0.45, 'rgba(255,255,255,0.32)');
-      ggrad.addColorStop(1, 'rgba(255,255,255,0)');
-      gctx.fillStyle = ggrad;
-      gctx.fillRect(0, 0, 32, 32);
-      const glintTex = new THREE.CanvasTexture(glintCanvas);
-
       const eyeGroup = new THREE.Group();
       g.add(eyeGroup);
-      const eyelids = [], glints = [];
-      [{ u: 0.438, v: 0.325 }, { u: 0.563, v: 0.323 }].forEach(({ u, v }) => {
+      const eyelids = [], eyeBalls = [];
+      eyeDefs.forEach(({ u, v }, idx) => {
+        const texPair = eyeTextures[idx];
+        if (!texPair) return;
         const [ex, ey] = uvToXY(u, v);
         const ez = bustDepth(u, v);
-        const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glintTex, transparent: true, opacity: 0.6, depthWrite: false }));
-        gl.scale.set(0.0085, 0.0085, 1);
-        gl.position.set(ex + 0.002, ey + 0.002, ez + 0.005);
-        eyeGroup.add(gl);
-        glints.push({ sprite: gl, baseX: ex + 0.002, baseY: ey + 0.002, baseZ: ez + 0.005 });
 
-        const lid = new THREE.Mesh(new THREE.PlaneGeometry(0.042, 0.025), lidMat);
-        lid.position.set(ex, ey + 0.011, ez + 0.006);
+        const eyeSocket = new THREE.Group();
+        eyeSocket.position.set(ex, ey, ez - 0.018);
+        eyeGroup.add(eyeSocket);
+
+        // Real inpainted sclera (matches exact portrait lighting & eye corners)
+        const scWWorld = (48 / 1024) * BUST_W, scHWorld = (28 / 1024) * BUST_H;
+        const scMesh = mesh(
+          new THREE.PlaneGeometry(scWWorld, scHWorld),
+          new THREE.MeshStandardMaterial({
+            map: texPair.scleraTex, emissiveMap: texPair.scleraTex,
+            emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.48, roughness: 0.65, metalness: 0.04,
+          }),
+          eyeSocket, [0, 0, 0.0095]
+        );
+        scMesh.renderOrder = 0;
+
+        // Real cropped portrait iris + pupil
+        const irSize = ((texPair.irisR + 1.5) * 2 / 1024) * BUST_W;
+        const irisLook = new THREE.Group();
+        irisLook.position.set(0, 0, 0.0115);
+        eyeSocket.add(irisLook);
+        const irMesh = mesh(
+          new THREE.PlaneGeometry(irSize, irSize),
+          new THREE.MeshStandardMaterial({
+            map: texPair.irisTex, emissiveMap: texPair.irisTex,
+            emissive: new THREE.Color(0xffffff), emissiveIntensity: 0.48, roughness: 0.45,
+            transparent: true, depthWrite: false,
+          }),
+          irisLook
+        );
+        irMesh.renderOrder = 1;
+        eyeBalls.push({ irisLook, baseX: ex, baseY: ey, baseZ: ez - 0.018 });
+
+        // Soft upper-eyelid ambient shadow over the moving iris & sclera (behind bustMesh eyelashes)
+        const shMesh = mesh(
+          new THREE.PlaneGeometry(scWWorld, scHWorld),
+          lidShadowMat, eyeSocket, [0, 0.001, 0.013]
+        );
+        shMesh.renderOrder = 2;
+
+        const lid = new THREE.Mesh(new THREE.PlaneGeometry(0.036, 0.022), lidMat);
+        lid.position.set(ex, ey + 0.009, ez + 0.005);
+        lid.renderOrder = 4;
         lid.scale.y = 0.001;
         lid.visible = false;
         eyeGroup.add(lid);
-        eyelids.push({ mesh: lid, topY: ey + 0.011, baseX: ex, baseZ: ez + 0.006 });
+        eyelids.push({ mesh: lid, topY: ey + 0.009, baseX: ex, baseZ: ez + 0.005 });
       });
 
       // Accent orbit ring & soft halo glow
@@ -4232,23 +4376,23 @@
           }
           posAttr.needsUpdate = true;
 
-          // Keep blinking eyelids & eye catchlights locked to the rotated head pose
+          // Keep eyeballs & blinking eyelids locked to the rotated head pose, while irises actively lead & track cursor
           rotE.set(hpitch, hyaw, hroll);
           rotQ.setFromEuler(rotE);
           eyeGroup.quaternion.copy(rotQ);
           eyeGroup.position.set(0, PIVOT_Y, 0);
 
-          const gx = Math.max(-0.004, Math.min(0.004, yaw * 0.005));
-          const gy = Math.max(-0.003, Math.min(0.003, -pitch * 0.004));
-          glints.forEach(({ sprite, baseX, baseY, baseZ }) => {
-            sprite.position.set(baseX + gx, baseY - PIVOT_Y + gy, baseZ);
-            sprite.material.opacity = (1 - blink * 0.9) * 0.62;
+          const gx = Math.max(-0.0048, Math.min(0.0048, yaw * 0.0075));
+          const gy = Math.max(-0.0024, Math.min(0.0024, -pitch * 0.0060));
+          eyeBalls.forEach(({ irisLook, baseX, baseY, baseZ }) => {
+            irisLook.parent.position.set(baseX, baseY - PIVOT_Y, baseZ);
+            irisLook.position.set(gx, gy, 0.0115);
           });
           eyelids.forEach(({ mesh: lid, topY, baseX, baseZ }) => {
             if (blink > 0.05) {
               lid.visible = true;
               lid.scale.y = blink;
-              lid.position.set(baseX, topY - PIVOT_Y - blink * 0.009, baseZ);
+              lid.position.set(baseX, topY - PIVOT_Y - blink * 0.0085, baseZ);
             } else {
               lid.visible = false;
             }
