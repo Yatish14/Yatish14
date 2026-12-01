@@ -3667,7 +3667,7 @@
     let resolveReady;
     bus.stageReady = new Promise((r) => (resolveReady = r));
 
-    const AVATAR_URL = 'assets/avatar.glb';
+    const AVATAR_URL = ''; // Set to 'assets/avatar.glb' to load an external rigged .glb instead
     const CAM_Z = 1.6;
     const FOV = 30;
 
@@ -3736,12 +3736,14 @@
       scene.add(root);
       let avatar = null;
 
-      // Only download the model loader if there is a model (a cheap HEAD request first)
+      // Only download the model loader if an external AVATAR_URL is configured
       let hasModel = false;
-      try {
-        const res = await fetch(AVATAR_URL, { method: 'HEAD' });
-        hasModel = res.ok && !/text\/html/i.test(res.headers.get('content-type') || '');
-      } catch (e) { /* offline or blocked: use the built-in avatar */ }
+      if (AVATAR_URL) {
+        try {
+          const res = await fetch(AVATAR_URL, { method: 'HEAD' });
+          hasModel = res.ok && !/text\/html/i.test(res.headers.get('content-type') || '');
+        } catch (e) { /* offline or blocked: use the built-in avatar */ }
+      }
 
       if (hasModel) {
         try {
@@ -3769,7 +3771,7 @@
       }
       if (!avatar) {
         await nextFrame();
-        avatar = buildCodeAvatar(THREE, root, accent, accentUsers);
+        avatar = await buildCodeAvatar(THREE, root, accent, accentUsers);
       }
       await nextFrame();
 
@@ -4024,134 +4026,170 @@
       };
     }
 
-    // ─── The avatar built in code: a stylised, Pixar-proportioned bust ───
-    // Change these to look like you (a photo is enough to pick them).
-    const AVATAR_LOOK = {
-      skin: '#c68a5c',     // skin tone
-      hair: '#17110d',     // hair and eyebrows
-      eyes: '#3a2416',     // iris colour
-      hoodie: '#5f6673',   // heather grey (renders much lighter under the lights)
-      beard: false,        // true for a short beard
-      glasses: false,      // true for round glasses
-    };
-
-    function buildCodeAvatar(THREE, root, accent, accentUsers) {
-      const L = AVATAR_LOOK;
+    // ─── Yatish's 3D bust: unified sculpted relief mesh from avatar-bust.png (zero neck/chin cut) ───
+    async function buildCodeAvatar(THREE, root, accent, accentUsers) {
       const g = new THREE.Group();
       root.add(g);
 
-      // Materials
-      const skin = new THREE.MeshPhysicalMaterial({ color: L.skin, roughness: 0.55, sheen: 0.5, sheenRoughness: 0.6, sheenColor: new THREE.Color('#ffb49a') });
-      const skinShade = skin.clone();
-      skinShade.color = new THREE.Color(L.skin).multiplyScalar(0.9);
-      const hair = new THREE.MeshPhysicalMaterial({ color: L.hair, roughness: 0.55, clearcoat: 0.15, clearcoatRoughness: 0.6 });
-      const cloth = new THREE.MeshPhysicalMaterial({ color: L.hoodie, roughness: 0.95, sheen: 0.35, sheenRoughness: 0.9, sheenColor: new THREE.Color('#d1d5db') });
-      const white = new THREE.MeshStandardMaterial({ color: '#f7f3ee', roughness: 0.25 });
-      const iris = new THREE.MeshStandardMaterial({ color: L.eyes, roughness: 0.3 });
-      const pupil = new THREE.MeshStandardMaterial({ color: '#050505', roughness: 0.2 });
-      const shine = new THREE.MeshBasicMaterial({ color: '#ffffff' });
-      const lip = new THREE.MeshStandardMaterial({ color: new THREE.Color(L.skin).multiplyScalar(0.45), roughness: 0.5 });
-      const blush = new THREE.MeshBasicMaterial({ color: '#ff6f6f', transparent: true, opacity: 0.16, depthWrite: false });
-      const accentMat = new THREE.MeshStandardMaterial({ color: accent.clone(), roughness: 0.4, emissive: accent.clone(), emissiveIntensity: 0.35 });
-      const ringMat = new THREE.MeshBasicMaterial({ color: accent.clone(), transparent: true, opacity: 0.35, toneMapped: false });
-      accentUsers.push(ringMat);
-      // the drawstrings follow the accent colour too (colour and glow)
-      accentUsers.push({ color: { copy: (c) => { accentMat.color.copy(c); accentMat.emissive.copy(c); } } });
+      const BUST_W = 0.72;
+      const BUST_H = 0.72;
+      const EYE_Y = 0.036;
+      const EYE_V = 0.324;
+      const TOP_Y = EYE_Y + EYE_V * BUST_H;
 
-      const ball = (r, w = 32, h = 24) => new THREE.SphereGeometry(r, w, h);
-      const mesh = (geo, mat, parent, [x, y, z] = [0, 0, 0], [sx, sy, sz] = [1, 1, 1], [rx, ry, rz] = [0, 0, 0]) => {
-        const m = new THREE.Mesh(geo, mat);
-        m.position.set(x, y, z);
-        m.scale.set(sx, sy, sz);
-        m.rotation.set(rx, ry, rz);
+      const uvToXY = (u, vTop) => [(u - 0.5) * BUST_W, TOP_Y - vTop * BUST_H];
+
+      const smoothstep = (a, b, x) => {
+        const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
+        return t * t * (3 - 2 * t);
+      };
+
+      // Continuous anatomical 3D relief across the whole bust (smooth blend across neck, zero step seam)
+      const bustDepth = (u, vTop) => {
+        const dxH = (u - 0.504) / 0.18;
+        const dyH = (vTop - 0.325) / 0.23;
+        const r2H = Math.min(0.97, dxH * dxH * 0.90 + dyH * dyH * 0.84);
+        let zHead = 0.105 * Math.sqrt(Math.max(0, 1 - r2H));
+        const nx = (u - 0.502) / 0.032, ny = (vTop - 0.372) / 0.068;
+        zHead += 0.028 * Math.exp(-(nx * nx + ny * ny));
+        const bx = (u - 0.502) / 0.125, by = (vTop - 0.312) / 0.042;
+        zHead += 0.010 * Math.exp(-(bx * bx * 0.6 + by * by));
+        const cx = (u - 0.502) / 0.08, cy = (vTop - 0.500) / 0.055;
+        zHead += 0.016 * Math.exp(-(cx * cx + cy * cy));
+        const hx = (u - 0.500) / 0.145, hy = (vTop - 0.165) / 0.075;
+        zHead += 0.018 * Math.exp(-(hx * hx + hy * hy));
+
+        const halfW = vTop < 0.65 ? 0.13 + Math.max(0, vTop - 0.50) * 2.1 : 0.42;
+        const dxB = Math.min(0.99, Math.abs(u - 0.50) / halfW);
+        let zBody = 0.092 * Math.sqrt(Math.max(0, 1 - dxB * dxB));
+        const tx = (u - 0.50) / 0.095, ty = (vTop - 0.72) / 0.18;
+        zBody += 0.014 * Math.exp(-(tx * tx + ty * ty));
+
+        const blend = smoothstep(0.50, 0.63, vTop);
+        return zHead * (1 - blend) + zBody * blend;
+      };
+
+      let bustTex = null;
+      try {
+        bustTex = await new THREE.TextureLoader().loadAsync('assets/avatar-bust.png');
+        bustTex.colorSpace = THREE.SRGBColorSpace;
+        bustTex.anisotropy = 4;
+      } catch (e) {
+        console.warn('[avatar] Could not load assets/avatar-bust.png:', e);
+      }
+
+      const segX = 96, segY = 120;
+      const u0 = 0.06, u1 = 0.94, vTop0 = 0.06, vTop1 = 0.995;
+      const geo = new THREE.BufferGeometry();
+      const basePos = [], uvs = [], idx = [], headWeights = [];
+      for (let iy = 0; iy <= segY; iy++) {
+        const ty = iy / segY;
+        const vTop = vTop0 + (vTop1 - vTop0) * ty;
+        const uvV = 1 - vTop;
+        // Smooth skinning weight from torso (0.25) through neck into head (1.0) -> ZERO cut line!
+        const w = 0.25 + 0.75 * smoothstep(0.64, 0.48, vTop);
+        for (let ix = 0; ix <= segX; ix++) {
+          const tx = ix / segX;
+          const u = u0 + (u1 - u0) * tx;
+          const [wx, wy] = uvToXY(u, vTop);
+          const wz = bustDepth(u, vTop);
+          basePos.push(wx, wy, wz);
+          uvs.push(u, uvV);
+          headWeights.push(w);
+        }
+      }
+      const stride = segX + 1;
+      for (let iy = 0; iy < segY; iy++) {
+        for (let ix = 0; ix < segX; ix++) {
+          const a = iy * stride + ix, b = a + 1;
+          const c = (iy + 1) * stride + ix, d = c + 1;
+          idx.push(a, c, b, b, c, d);
+        }
+      }
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(basePos.slice(), 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+
+      const bustMat = new THREE.MeshStandardMaterial({
+        map: bustTex,
+        emissiveMap: bustTex,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 0.48,
+        roughness: 0.65,
+        metalness: 0.04,
+        transparent: true,
+        alphaTest: 0.015,
+        side: THREE.DoubleSide,
+      });
+
+      const bustMesh = new THREE.Mesh(geo, bustMat);
+      g.add(bustMesh);
+
+      const ball = (r, w = 24, h = 18) => new THREE.SphereGeometry(r, w, h);
+      const mesh = (g2, mat, parent, [x, y, z] = [0, 0, 0], [sx, sy, sz] = [1, 1, 1], [rx, ry, rz] = [0, 0, 0]) => {
+        const m = new THREE.Mesh(g2, mat);
+        m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.rotation.set(rx, ry, rz);
         parent.add(m);
         return m;
       };
 
-      // ── Body: hoodie, hood down, drawstrings ──
-      const body = new THREE.Group();
-      g.add(body);
-      // Torso: a lathe profile gives sloped shoulders and straight sides; flattened front-to-back
-      // (listed bottom to top so the lathe's faces point outwards)
-      const profile = [[0.3, -1.6], [0.3, -0.3], [0.292, -0.19], [0.27, -0.12], [0.225, -0.068], [0.165, -0.03], [0.1, -0.004], [0.05, 0.01], [0, 0.012]]
-        .map(([x, y]) => new THREE.Vector2(x, y));
-      const torso = mesh(new THREE.LatheGeometry(profile, 64), cloth, body, [0, -0.15, 0], [1, 1, 0.6]);
-      // Hood, down: a thick soft roll behind the neck (a partial torus centred at the back)
-      const hoodArc = Math.PI * 1.15;
-      mesh(new THREE.TorusGeometry(0.078, 0.042, 24, 64, hoodArc), cloth, body, [0, -0.13, -0.04], [1.35, 1, 1.1], [Math.PI / 2 - 0.55, 0, Math.PI + (Math.PI - hoodArc) / 2]);
-      mesh(new THREE.CylinderGeometry(0.054, 0.062, 0.12, 32), skin, body, [0, -0.11, 0]);
-      [-1, 1].forEach((s) => {
-        mesh(new THREE.CylinderGeometry(0.0045, 0.0045, 0.12, 12), accentMat, body, [s * 0.032, -0.235, 0.166], [1, 1, 1], [-0.22, 0, s * 0.05]);
-        mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.022, 16), accentMat, body, [s * 0.035, -0.3, 0.18], [1, 1, 1], [-0.22, 0, s * 0.05]);
+      // Blinking eyelids & eye-tracking glints anchored cleanly to the eye coordinates
+      const lidCanvas = document.createElement('canvas');
+      lidCanvas.width = 64; lidCanvas.height = 64;
+      const lctx = lidCanvas.getContext('2d');
+      const lgrad = lctx.createLinearGradient(0, 8, 0, 58);
+      lgrad.addColorStop(0, 'rgba(116, 74, 54, 0.0)');
+      lgrad.addColorStop(0.26, 'rgba(148, 98, 72, 0.96)');
+      lgrad.addColorStop(0.84, 'rgba(162, 112, 84, 0.98)');
+      lgrad.addColorStop(0.95, 'rgba(26, 17, 14, 0.98)');
+      lgrad.addColorStop(1, 'rgba(26, 17, 14, 0.0)');
+      lctx.fillStyle = lgrad;
+      lctx.beginPath();
+      lctx.ellipse(32, 33, 28, 23, 0, 0, Math.PI * 2);
+      lctx.fill();
+      const lidTex = new THREE.CanvasTexture(lidCanvas);
+      lidTex.colorSpace = THREE.SRGBColorSpace;
+      const lidMat = new THREE.MeshBasicMaterial({ map: lidTex, transparent: true, opacity: 0.98, depthWrite: false });
+
+      const glintCanvas = document.createElement('canvas');
+      glintCanvas.width = glintCanvas.height = 32;
+      const gctx = glintCanvas.getContext('2d');
+      const ggrad = gctx.createRadialGradient(16, 16, 0, 16, 16, 15);
+      ggrad.addColorStop(0, 'rgba(255,255,255,0.85)');
+      ggrad.addColorStop(0.45, 'rgba(255,255,255,0.32)');
+      ggrad.addColorStop(1, 'rgba(255,255,255,0)');
+      gctx.fillStyle = ggrad;
+      gctx.fillRect(0, 0, 32, 32);
+      const glintTex = new THREE.CanvasTexture(glintCanvas);
+
+      const eyeGroup = new THREE.Group();
+      g.add(eyeGroup);
+      const eyelids = [], glints = [];
+      [{ u: 0.438, v: 0.325 }, { u: 0.563, v: 0.323 }].forEach(({ u, v }) => {
+        const [ex, ey] = uvToXY(u, v);
+        const ez = bustDepth(u, v);
+        const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: glintTex, transparent: true, opacity: 0.6, depthWrite: false }));
+        gl.scale.set(0.0085, 0.0085, 1);
+        gl.position.set(ex + 0.002, ey + 0.002, ez + 0.005);
+        eyeGroup.add(gl);
+        glints.push({ sprite: gl, baseX: ex + 0.002, baseY: ey + 0.002, baseZ: ez + 0.005 });
+
+        const lid = new THREE.Mesh(new THREE.PlaneGeometry(0.042, 0.025), lidMat);
+        lid.position.set(ex, ey + 0.011, ez + 0.006);
+        lid.scale.y = 0.001;
+        lid.visible = false;
+        eyeGroup.add(lid);
+        eyelids.push({ mesh: lid, topY: ey + 0.011, baseX: ex, baseZ: ez + 0.006 });
       });
 
-      // ── Head on a pivot at the top of the neck ──
-      const pivot = new THREE.Group();
-      pivot.position.y = -0.08;
-      pivot.rotation.order = 'YXZ';
-      g.add(pivot);
-      const H = new THREE.Group(); // head centre
-      H.position.y = 0.12;
-      pivot.add(H);
-
-      const head = mesh(ball(0.13, 64, 48), skin, H, [0, 0, 0], [0.95, 1.05, 0.98]);
-      [-1, 1].forEach((s) => mesh(ball(1, 32, 24), skin, H, [s * 0.124, -0.005, -0.005], [0.022, 0.036, 0.026]));
-
-      // Hair: a cap tilted back so the hairline sits above the brows at the front and low at the back,
-      // with ridges pushed into it so it reads as clumps of hair rather than a helmet
-      const capGeo = new THREE.SphereGeometry(0.138, 72, 40, 0, Math.PI * 2, 0, Math.PI * 0.45);
-      const cp = capGeo.attributes.position, v3 = new THREE.Vector3();
-      for (let i = 0; i < cp.count; i++) {
-        v3.fromBufferAttribute(cp, i);
-        const ang = Math.atan2(v3.z, v3.x), h01 = v3.y / 0.138;
-        const ridge = Math.sin(ang * 11 + h01 * 5) * 0.5 + Math.sin(ang * 23 - h01 * 9) * 0.25;
-        v3.multiplyScalar(1 + 0.03 * ridge * (1 - h01 * 0.6));
-        cp.setXYZ(i, v3.x, v3.y, v3.z);
-      }
-      capGeo.computeVertexNormals();
-      mesh(capGeo, hair, H, [0, 0.006, -0.004], [0.99, 1.12, 1.03], [-0.46, 0, 0]);
-      // A light fringe along the hairline, swept to one side (kept above the brows)
-      [
-        [-0.07, 0.096, 0.08, 0.7, 0.5], [-0.035, 0.106, 0.09, 0.75, 0.35], [0.0, 0.11, 0.094, 0.8, 0.2],
-        [0.035, 0.106, 0.09, 0.75, 0.05], [0.068, 0.096, 0.08, 0.7, -0.2],
-      ].forEach(([x, y, z, rx, rz]) => mesh(ball(0.03, 32, 24), hair, H, [x, y, z], [1.35, 0.45, 0.85], [rx, 0, rz]));
-      if (L.beard) mesh(new THREE.SphereGeometry(0.106, 48, 32, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.42), hair, H, [0, -0.025, 0.012], [1.03, 1.1, 1.06]);
-
-      // Eyes: big whites, iris, pupil and a highlight; the iris group moves to look around
-      const eyes = [-1, 1].map((s) => {
-        const eye = new THREE.Group();
-        eye.position.set(s * 0.047, 0.018, 0.098);
-        H.add(eye);
-        mesh(ball(0.032, 48, 32), white, eye, [0, 0, 0], [1, 1.12, 0.62]);
-        const look = new THREE.Group();
-        look.position.z = 0.0175;
-        eye.add(look);
-        mesh(ball(0.0175, 32, 24), iris, look, [0, 0, 0], [1, 1.05, 0.32]);
-        mesh(ball(0.0095, 24, 16), pupil, look, [0, 0, 0.004], [1, 1.05, 0.35]);
-        mesh(ball(0.0042, 16, 12), shine, look, [0.0065, 0.0075, 0.0075]);
-        return { eye, look };
-      });
-      const brows = [-1, 1].map((s) => mesh(new THREE.CapsuleGeometry(0.0062, 0.03, 6, 12), hair, H, [s * 0.048, 0.066, 0.115], [1, 1, 0.8], [0, s * -0.25, Math.PI / 2 + s * 0.12]));
-      const browY = 0.066;
-
-      // Nose, mouth, cheeks
-      mesh(ball(0.017, 32, 24), skinShade, H, [0, -0.018, 0.13], [1.05, 0.85, 0.9]);
-      const mouth = mesh(new THREE.TorusGeometry(0.026, 0.0055, 12, 40, Math.PI), lip, H, [0, -0.06, 0.112], [1, 0.4, 1], [-0.35, 0, Math.PI]);
-      const cheeks = [-1, 1].map((s) => mesh(ball(0.022, 24, 16), blush, H, [s * 0.072, -0.035, 0.1], [1.2, 0.7, 0.5]));
-
-      if (L.glasses) {
-        const frame = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.35, metalness: 0.4 });
-        [-1, 1].forEach((s) => {
-          mesh(new THREE.TorusGeometry(0.038, 0.0035, 12, 48), frame, H, [s * 0.047, 0.018, 0.128]);
-          mesh(new THREE.CylinderGeometry(0.0025, 0.0025, 0.1, 8), frame, H, [s * 0.088, 0.02, 0.075], [1, 1, 1], [Math.PI / 2, 0, 0]);
-        });
-        mesh(new THREE.CylinderGeometry(0.0025, 0.0025, 0.022, 8), frame, H, [0, 0.026, 0.132], [1, 1, 1], [0, 0, Math.PI / 2]);
-      }
-
-      // A faint orbit ring and a soft glow behind, in the accent colour
-      const ring = mesh(new THREE.TorusGeometry(0.3, 0.0018, 6, 128), ringMat, g, [0, 0.03, 0], [1, 1, 1], [1.3, 0.25, 0]);
+      // Accent orbit ring & soft halo glow
+      const ringMat = new THREE.MeshBasicMaterial({ color: accent.clone(), transparent: true, opacity: 0.35, toneMapped: false });
+      accentUsers.push(ringMat);
+      const ring = mesh(new THREE.TorusGeometry(0.32, 0.0018, 6, 128), ringMat, g, [0, 0.02, -0.02], [1, 1, 1], [1.3, 0.25, 0]);
       const sat = mesh(ball(0.008, 16, 12), new THREE.MeshBasicMaterial({ color: accent.clone(), toneMapped: false }), ring);
       accentUsers.push(sat.material);
+
       const c = document.createElement('canvas');
       c.width = c.height = 128;
       const ctx = c.getContext('2d');
@@ -4160,33 +4198,66 @@
       grd.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = grd;
       ctx.fillRect(0, 0, 128, 128);
-      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), color: accent.clone(), transparent: true, opacity: 0.2, depthWrite: false }));
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), color: accent.clone(), transparent: true, opacity: 0.24, depthWrite: false }));
       accentUsers.push(glow.material);
-      glow.scale.set(0.95, 0.95, 1);
+      glow.scale.set(1.05, 1.05, 1);
       glow.position.set(0, 0.02, -0.3);
       g.add(glow);
 
+      const headAnchor = new THREE.Object3D();
+      headAnchor.position.set(0, EYE_Y, 0.08);
+      g.add(headAnchor);
+
+      const posAttr = geo.attributes.position;
+      const PIVOT_Y = -0.105;
+      const tmpV = new THREE.Vector3();
+      const rotQ = new THREE.Quaternion();
+      const rotE = new THREE.Euler(0, 0, 0, 'YXZ');
+
       return {
-        headWorld(v) { return head.getWorldPosition(v); },
+        headWorld(v) { return headAnchor.getWorldPosition(v); },
         update(dt, t, yaw, pitch, blink, smile) {
-          pivot.rotation.y = yaw * 0.85;
-          pivot.rotation.x = pitch * 0.85;
-          pivot.rotation.z = Math.sin(t * 0.7) * 0.03;        // a slight, living head tilt
-          body.rotation.y = yaw * 0.18;
-          torso.scale.y = 1 + Math.sin(t * 1.3) * 0.012; // breathing
-          // eyes lead the head a little
-          const ex = Math.max(-0.009, Math.min(0.009, yaw * 0.012));
-          const ey = Math.max(-0.007, Math.min(0.007, -pitch * 0.014));
-          eyes.forEach(({ eye, look }) => {
-            look.position.x = ex;
-            look.position.y = ey;
-            eye.scale.y = 1 - blink * 0.92;
+          const hyaw = Math.max(-0.26, Math.min(0.26, yaw * 0.36));
+          const hpitch = Math.max(-0.18, Math.min(0.18, pitch * 0.36));
+          const hroll = Math.sin(t * 0.7) * 0.02 + smile * 0.018;
+
+          // Smoothly deform upper vertices around neck pivot (zero cut seam!)
+          for (let i = 0; i < posAttr.count; i++) {
+            const w = headWeights[i];
+            const bx = basePos[i * 3], by = basePos[i * 3 + 1], bz = basePos[i * 3 + 2];
+            rotE.set(hpitch * w, hyaw * w, hroll * w);
+            rotQ.setFromEuler(rotE);
+            tmpV.set(bx, by - PIVOT_Y, bz).applyQuaternion(rotQ);
+            posAttr.setXYZ(i, tmpV.x, tmpV.y + PIVOT_Y, tmpV.z);
+          }
+          posAttr.needsUpdate = true;
+
+          // Keep blinking eyelids & eye catchlights locked to the rotated head pose
+          rotE.set(hpitch, hyaw, hroll);
+          rotQ.setFromEuler(rotE);
+          eyeGroup.quaternion.copy(rotQ);
+          eyeGroup.position.set(0, PIVOT_Y, 0);
+
+          const gx = Math.max(-0.004, Math.min(0.004, yaw * 0.005));
+          const gy = Math.max(-0.003, Math.min(0.003, -pitch * 0.004));
+          glints.forEach(({ sprite, baseX, baseY, baseZ }) => {
+            sprite.position.set(baseX + gx, baseY - PIVOT_Y + gy, baseZ);
+            sprite.material.opacity = (1 - blink * 0.9) * 0.62;
           });
-          brows.forEach((b) => (b.position.y = browY + smile * 0.007 - blink * 0.004));
-          mouth.scale.set(1 + smile * 0.2, 0.4 + smile * 0.75, 1);
-          cheeks.forEach((m) => (m.material.opacity = 0.14 + smile * 0.2));
+          eyelids.forEach(({ mesh: lid, topY, baseX, baseZ }) => {
+            if (blink > 0.05) {
+              lid.visible = true;
+              lid.scale.y = blink;
+              lid.position.set(baseX, topY - PIVOT_Y - blink * 0.009, baseZ);
+            } else {
+              lid.visible = false;
+            }
+          });
+
+          bustMesh.scale.y = 1 + Math.sin(t * 1.3) * 0.009;
+          glow.material.opacity = 0.22 + smile * 0.14;
           ring.rotation.z += dt * 0.35;
-          sat.position.set(Math.cos(t * 1.2) * 0.3, Math.sin(t * 1.2) * 0.3, 0);
+          sat.position.set(Math.cos(t * 1.2) * 0.32, Math.sin(t * 1.2) * 0.32, 0);
         },
       };
     }
