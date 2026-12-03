@@ -34,6 +34,13 @@
   <meta name="twitter:image" content="https://yatishpandiri.com/og-image.png">
 
   <meta name="google-site-verification" content="LWM0l-cQEuBoUDhFp6jicDvsAY5y5uv1PoipsSe8i4Y" />
+  <script type="text/javascript">
+    (function(c,l,a,r,i,t,y){
+        c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};
+        t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;
+        y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);
+    })(window, document, "clarity", "script", "zn3y7pdctm");
+  </script>
   <!-- Favicons: the avatar's face, rendered from the same code as the 3D avatar -->
   <link rel="icon" href="favicon-32.png" type="image/png" sizes="32x32">
   <link rel="icon" href="favicon-192.png" type="image/png" sizes="192x192">
@@ -3408,6 +3415,34 @@
 
       document.getElementById('year').textContent = new Date().getFullYear();
 
+      // ─── Microsoft Clarity custom events & session tags ───
+      function trackClarity(eventName, tagKey, tagVal) {
+        if (typeof window.clarity !== 'function') return;
+        if (tagKey && tagVal !== undefined) window.clarity('set', tagKey, String(tagVal));
+        if (eventName) window.clarity('event', eventName);
+      }
+      var vpTier = window.innerWidth <= 520 ? 'mobile' : window.innerWidth <= 1024 ? 'tablet' : 'desktop';
+      trackClarity(null, 'viewport_tier', vpTier);
+      var initSwatch = $('.swatch[aria-pressed="true"]');
+      if (initSwatch) trackClarity(null, 'accent_theme', initSwatch.getAttribute('aria-label') || initSwatch.dataset.accent || 'cyan');
+
+      document.addEventListener('click', function (e) {
+        var link = e.target.closest('a[href^="mailto:"], a[target="_blank"]');
+        if (!link) return;
+        var href = link.getAttribute('href') || '';
+        if (href.indexOf('mailto:') === 0) {
+          trackClarity('email_click', 'contact_method', 'email');
+        } else if (/linkedin\.com/i.test(href)) {
+          trackClarity('social_linkedin_click', 'outbound_link', href);
+        } else if (/^https?:\/\/(www\.)?github\.com\/yatish14\/?$/i.test(href)) {
+          trackClarity('social_github_click', 'outbound_link', href);
+        } else if (/github\.com/i.test(href)) {
+          trackClarity('project_code_click', 'project_url', href);
+        } else {
+          trackClarity('project_demo_click', 'project_url', href);
+        }
+      });
+
       if (!hasGsap) {
         root.classList.add('failsafe');
         window.__uiReady = true;
@@ -3477,6 +3512,7 @@
           e.preventDefault();
           closeMenu();
           goTo(h);
+          if (h !== '#main') trackClarity('nav_' + h.slice(1), 'last_section_clicked', h.slice(1));
           if (h === '#main') { var m = document.getElementById('main'); m.setAttribute('tabindex', '-1'); m.focus(); }
         });
       });
@@ -3494,6 +3530,7 @@
         var open = document.body.classList.toggle('menu-open');
         menuBtn.setAttribute('aria-expanded', String(open));
         menuBtn.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+        if (open) trackClarity('mobile_menu_open');
         if (lenis) open ? lenis.stop() : lenis.start();
       });
       document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeMenu(); closeTheme(); } });
@@ -3513,13 +3550,20 @@
       window.addEventListener('scroll', onScroll, { passive: true });
       onScroll();
 
-      // Active nav link
+      // Active nav link & section view milestones
+      var seenSections = {};
       $$('.nav-links a').forEach(function (a) {
         var sec = document.querySelector(a.getAttribute('href'));
         if (!sec) return;
         ScrollTrigger.create({
           trigger: sec, start: 'top 50%', end: 'bottom 50%',
-          onToggle: function (self) { a.classList.toggle('active', self.isActive); }
+          onToggle: function (self) {
+            a.classList.toggle('active', self.isActive);
+            if (self.isActive && sec.id && !seenSections[sec.id]) {
+              seenSections[sec.id] = true;
+              trackClarity('section_view_' + sec.id, 'deepest_section', sec.id);
+            }
+          }
         });
       });
 
@@ -3805,7 +3849,10 @@
         root.style.setProperty('--accent', c.accent);
         root.style.setProperty('--accent2', c.accent2);
         root.style.setProperty('--accent-rgb', c.rgb);
-        if (save) { try { localStorage.setItem('yp-accent', JSON.stringify(c)); } catch (e) { } }
+        if (save) {
+          try { localStorage.setItem('yp-accent', JSON.stringify(c)); } catch (e) { }
+          trackClarity('theme_change', 'accent_theme', sw.getAttribute('aria-label') || c.accent);
+        }
         window.dispatchEvent(new CustomEvent('accentchange', { detail: c }));
       }
       $$('.swatch').forEach(function (sw) {
