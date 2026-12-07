@@ -2569,19 +2569,11 @@
     }
 
     /* ─── Tablet & desktop type scale ───
-       Calmer, easier-to-read titles from 768px up. Phones keep the sizes above unchanged.
+       Calmer, easier-to-read titles from 768px up, for every section after the hero
+       (the hero keeps its big type on purpose). Phones keep the sizes above unchanged.
        Syne is a very wide face, so big sizes also get a little more letter spacing. */
     @media (min-width: 768px) {
-      .hero-title {
-        font-size: clamp(3rem, 5.2vw, 4.75rem);
-        letter-spacing: -0.03em;
-      }
-
-      .roles {
-        font-size: clamp(1.05rem, 1.45vw, 1.3rem);
-      }
-
-      .lead {
+      .lead:not(.hero-desc) {
         font-size: clamp(1rem, 1.15vw, 1.08rem);
       }
 
